@@ -1,49 +1,57 @@
 # 2-DOF Planar Robotic Arm Simulation (MuJoCo)
 
-基于 **MuJoCo** 实现的**竖直平面（X-Z 平面）受重力 2 自由度平面机械臂**仿真项目，采用自定义 MJCF XML 模型与关节空间 **PD + 重力补偿**控制器，并附带**纯 PD 与 PD+重力补偿对比实验**，直观展示重力引起的稳态静差成因与动力学前馈补偿效果。
+基于 **MuJoCo** 构建的**竖直平面（X-Z 平面）受重力 2 自由度机械臂**仿真项目，实现模型关节信息提取、1 ms 步长 PD + 重力补偿控制、末端笛卡尔坐标记录校验，以及纯 PD 重力下垂静差对比实验。
+
+---
+
+## 一览：任务要求与实测结果
+
+| 题目要求 | 核心实现 | 实测结果 |
+| --- | --- | --- |
+| **(1) 打印并返回关节数量、名称、限位** | `simulation.get_joint_info(model)` | 2 个关节：`joint1` `[-3.141593, 3.141593] rad`、`joint2` `[-2.617994, 2.617994] rad` |
+| **(2) PD 控制器，`q_target=[0.5, -0.3]`，`dt=1 ms`，误差 `< 0.01 rad` 或 `> 5 s` 停止** | `controller.PDController` + `simulation.run_pd_simulation()` | **PD + 重力补偿**：`0.848 s`（848 步）收敛即停，L2 误差 `0.009975 rad`（单关节最大 `0.008528 rad`）<br>**纯 PD（对比）**：受重力下垂产生 `0.215412 rad` 稳态静差，于 `5.000 s` 超时停止 |
+| **(3) 记录并输出仿真结束时末端笛卡尔坐标** | 全程记录 `ee_history`，结束输出 `final_ee_position` 并做解析 FK 校验 | **MuJoCo 仿真**：`(0.833111, 0.000000, 1.314115) m`<br>**解析 FK 校验**：`(0.833111, 0.000000, 1.314115) m`（完全一致） |
+
+---
 
 ## 效果展示
 
-### 3D 运动仿真（竖直平面重力场 `g = -9.81 m/s²`，PD + 重力补偿在 `0.848 s` 收敛）
+### 1. 3D 运动仿真（重力场 `g = -9.81 m/s²`，`0.848 s` 达标停止）
 
 ![3D 仿真动图](outputs/arm_demo.gif)
 
-### 纯 PD（重力下垂静差）vs PD + 重力补偿（无静差收敛）对比曲线
+### 2. 纯 PD vs PD + 重力补偿对比曲线
 
-![对比曲线](outputs/trajectory.png)
+![纯 PD 与 PD+重力补偿对比曲线](outputs/trajectory.png)
 
-## 需求完成情况与对比数据
+> **看图导览**：**实线**为 PD + 重力补偿（`PD+G`），**虚线**为纯 PD（`Pure PD`），**灰色竖线**为 `0.848 s` 达标时刻。
+> - **左图（关节角）**：实线平滑贴合目标 `0.5 / -0.3 rad`；虚线因自重下垂卡在 `0.30 / -0.39 rad`。
+> - **中图（总误差）**：绿色实线在 `0.848 s` 穿过 `0.01 rad` 阈值线并归零；红色虚线停滞在 `0.215 rad` 无法达标。
+> - **右图（末端轨迹）**：绿色实线从灰点精准抬升至目标黑五角星；红色虚线停在红点，比目标低约 `20 cm`。
 
-| 要求 / 对比项 | 实现方式 | 实测结果 |
-| --- | --- | --- |
-| 1. 打印并返回关节数量、名称、限位 | `simulation.get_joint_info(model)` 打印并返回 `JointInfo` | 2 个关节：`joint1` `[-3.141593, 3.141593] rad`、`joint2` `[-2.617994, 2.617994] rad` |
-| 2. PD 控制（默认 PD + 重力补偿） | `controller.PDController(use_gravity_comp=True)`，`dt = 1.0 ms` | `0.848 s`（848 步）收敛停止，无超调，L2 误差 `0.009975 rad < 0.01 rad`（单关节最大误差 `0.008528 rad`） |
-| 2（对比）. 竖直平面纯 PD（无重力补偿） | `controller.PDController(use_gravity_comp=False)`，相同增益 `Kp=[40, 18], Kd=[10, 2.8]` | 受连杆重力矩下垂，稳态停在 `[0.302890, -0.386893] rad`，L2 误差 `0.215412 rad`，触发 `5.0 s` 超时停止 |
-| 3. 记录并输出仿真结束时末端笛卡尔坐标 | 全程记录 `ee_history`，结束输出 `final_ee_position` 并做解析 FK 校验 | PD+G 结束坐标 `(0.833111, 0.000000, 1.314115) m`；纯 PD 结束坐标 `(0.875829, 0.000000, 1.115579) m`（下垂约 20 cm），均与解析 FK 完全一致 |
+---
 
-## 快速运行
+## 快速开始
 
 ```bash
 # 安装依赖
 pip install -r requirements.txt
 
-# 1. 默认仿真（PD + 重力补偿，误差 < 0.01 rad 或 > 5 s 停止）
+# 运行默认仿真（打印关节信息、0.848 s 收敛结果与末端坐标）
 python main.py
 
-# 2. 打印 PD + 重力补偿 vs 纯 PD 对比，并生成对比曲线图与 3D 动图
+# 运行纯 PD vs 重力补偿对比，并重新生成曲线图与 3D 动图
 python main.py --compare --plot --gif
 
-# 3. 单独运行竖直平面纯 PD（观察重力静差与 5 s 超时保护）
-python main.py --no-gravity-comp
-
-# 4. 启动 MuJoCo 3D 交互窗口（按 R 重播，按 G 实时切换纯 PD / 重力补偿对比）
+# 打开 3D 交互窗口（按 R 重播，按 G 实时切换纯 PD / 重力补偿）
 python main.py --viewer
 
-# 5. 运行单元测试（4 项用例全覆盖）
+# 运行全部 4 项单元测试
 python -m unittest discover -s tests -v
 ```
 
-## 实测终端输出
+<details>
+<summary>点击展开完整终端实测输出（<code>python main.py --compare</code>）</summary>
 
 ```text
 ================================================================
@@ -89,27 +97,25 @@ PD 参数               : Kp=[40.0, 18.0], Kd=[10.0, 2.8]
 解析正运动学校验 (FK)  : (0.875829, 0.000000, 1.115579) m
 ```
 
-## 项目结构
+</details>
 
-```text
-planar_2dof_arm/
-├── models/
-│   └── planar_2dof_arm.xml   # 竖直 X-Z 平面 2 自由度机械臂 MJCF 模型 (L1=0.5m, L2=0.4m, 基座高 1.0m)
-├── outputs/
-│   ├── arm_demo.gif          # 离屏渲染生成的竖直平面 3D 运动动图
-│   └── trajectory.png        # 纯 PD vs PD+重力补偿 3 联对比曲线图
-├── tests/
-│   └── test_simulation.py    # 单元测试（关节信息、PD+G 收敛与 FK 校验、纯 PD 重力静差超时、5s 稳态保持）
-├── controller.py             # 关节空间 PD 控制器（支持可选重力/偏置力补偿）
-├── simulation.py             # 模型加载、关节信息提取、1 ms 闭环仿真与竖直平面解析 FK 校验
-├── main.py                   # 命令行入口（支持 --compare / --no-gravity-comp / --plot / --gif / --viewer）
-├── requirements.txt          # Python 依赖
-├── .gitignore
-└── README.md
-```
+---
 
-## 控制与物理设计说明
+## 仓库结构与模块职责
 
-- **竖直平面受重力动力学**：机械臂基座安装于高度 $z_0 = 1.0\text{ m}$ 处，两根连杆（$L_1 = 0.5\text{ m}, m_1 = 1.0\text{ kg}$；$L_2 = 0.4\text{ m}, m_2 = 0.8\text{ kg}$）绕 `-Y` 轴在竖直 X-Z 平面旋转（正角度向上抬升），重力 $g = -9.81\text{ m/s}^2$ 直接作用于关节，积分器采用 RK4，步长 `1 ms`。
-- **重力静差与动力学补偿**：在目标姿态附近，自重对第一关节产生约 $7.9\text{ N}\cdot\text{m}$ 重力矩。纯 PD 在中等刚度 $K_p = [40, 18]$ 下平衡时存在约 $0.215\text{ rad}$ 的稳态静差；叠加 MuJoCo 逆动力学偏置项 `data.qfrc_bias`（重力 + 科氏/离心力）构成经典 **PD + Gravity Compensation** 控制律 $\tau = K_p(q_{\text{target}} - q) - K_d\dot{q} + C(q,\dot{q})\dot{q} + g(q)$，即可在相同温和增益下无超调、零静差收敛。
-- **正运动学校验**：每步调用 `mj_forward` 同步更新 `site_xpos` 与 `qfrc_bias`，结束时用竖直平面解析正运动学 $x = L_1\cos q_1 + L_2\cos(q_1+q_2),\ y = 0,\ z = z_0 + L_1\sin q_1 + L_2\sin(q_1+q_2)$ 与 MuJoCo 仿真坐标交叉校验。
+| 文件 / 目录 | 职责说明 |
+| --- | --- |
+| `models/planar_2dof_arm.xml` | 竖直 X-Z 平面 2 自由度机械臂 MJCF 模型（$L_1=0.5\text{ m}, m_1=1.0\text{ kg}$；$L_2=0.4\text{ m}, m_2=0.8\text{ kg}$；基座高 $1.0\text{ m}$；RK4 积分器，`dt=1 ms`） |
+| `controller.py` | 关节空间 `PDController`，支持开关重力/偏置力补偿 |
+| `simulation.py` | 模型加载、关节信息提取 `get_joint_info`、1 ms 闭环仿真 `run_pd_simulation` 与解析正运动学 `analytical_forward_kinematics` |
+| `visualization.py` | 对比曲线绘制、离屏 3D GIF 渲染与交互式 MuJoCo 窗口 |
+| `main.py` | 简洁命令行入口，串联全部任务与可选对比/可视化参数 |
+| `tests/test_simulation.py` | 4 项单元测试（关节信息、PD+G 收敛与 FK 校验、纯 PD 重力静差超时、5 s 稳态保持） |
+| `outputs/` | 预生成的 3D 动图 `arm_demo.gif` 与对比曲线 `trajectory.png` |
+
+---
+
+## 核心控制与物理说明
+
+- **重力静差与动力学补偿**：竖直平面内连杆自重对第一关节产生约 $7.9\text{ N}\cdot\text{m}$ 重力矩。纯 PD 在中等刚度 $K_p=[40, 18], K_d=[10, 2.8]$ 下存在约 $0.215\text{ rad}$ 静差；叠加 MuJoCo 逆动力学偏置项 `data.qfrc_bias` 构成经典 **PD + Gravity Compensation** 控制律 $\tau = K_p(q_{\text{target}} - q) - K_d\dot{q} + C(q,\dot{q})\dot{q} + g(q)$，即可在温和增益下无超调、零静差收敛。
+- **正运动学校验**：每步调用 `mj_forward` 刷新 `site_xpos` 与 `qfrc_bias`，仿真结束时使用解析公式 $x = L_1\cos q_1 + L_2\cos(q_1+q_2),\ y = 0,\ z = z_0 + L_1\sin q_1 + L_2\sin(q_1+q_2)$ 与 MuJoCo 坐标交叉验证。
