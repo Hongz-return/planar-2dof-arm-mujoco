@@ -1,4 +1,4 @@
-"""MuJoCo simulation utilities for the 2-DOF planar robotic arm."""
+"""MuJoCo simulation utilities for the vertical 2-DOF planar robotic arm."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import numpy as np
 from controller import PDController
 
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "planar_2dof_arm.xml"
+BASE_HEIGHT = 1.0
 LINK1_LENGTH = 0.5
 LINK2_LENGTH = 0.4
 
@@ -29,6 +30,7 @@ class JointInfo:
 class SimulationResult:
     """Recorded state and outcome of a PD tracking simulation."""
 
+    use_gravity_comp: bool
     converged: bool
     converge_time: float | None
     converge_step: int | None
@@ -77,9 +79,9 @@ def get_joint_info(model: mujoco.MjModel, verbose: bool = True) -> JointInfo:
     )
 
     if verbose:
-        print("=" * 60)
+        print("=" * 64)
         print("模型关节信息 (Model Joint Info)")
-        print("=" * 60)
+        print("=" * 64)
         print(f"关节数量 (num_joints): {info.num_joints}")
         print(f"关节名称 (joint_names): {info.joint_names}")
         print("关节限位 (joint_limits):")
@@ -96,12 +98,13 @@ def analytical_forward_kinematics(
     q: Sequence[float],
     l1: float = LINK1_LENGTH,
     l2: float = LINK2_LENGTH,
+    base_height: float = BASE_HEIGHT,
 ) -> np.ndarray:
-    """Analytical forward kinematics for the planar 2-DOF arm in the X-Y plane."""
+    """Analytical forward kinematics for the vertical planar 2-DOF arm (X-Z plane)."""
     q1, q2 = float(q[0]), float(q[1])
     x = l1 * np.cos(q1) + l2 * np.cos(q1 + q2)
-    y = l1 * np.sin(q1) + l2 * np.sin(q1 + q2)
-    z = 0.0
+    y = 0.0
+    z = base_height + l1 * np.sin(q1) + l2 * np.sin(q1 + q2)
     return np.array([x, y, z], dtype=float)
 
 
@@ -119,7 +122,7 @@ def run_pd_simulation(
     """Run closed-loop PD control until error < error_threshold or time > max_duration.
 
     When stop_on_converge is False, continues running until max_duration so steady-state
-    holding behavior can be inspected while still recording the first convergence time.
+    holding behavior can be compared while still recording the first convergence time.
     """
     model.opt.timestep = timestep
     data = mujoco.MjData(model)
@@ -157,10 +160,15 @@ def run_pd_simulation(
     step = 0
 
     for step in range(1, max_steps + 1):
-        tau = controller.compute(data.qpos, data.qvel, q_target_arr)
+        tau = controller.compute(
+            data.qpos,
+            data.qvel,
+            q_target_arr,
+            bias_torque=data.qfrc_bias,
+        )
         data.ctrl[:] = tau
         mujoco.mj_step(model, data)
-        mujoco.mj_kinematics(model, data)
+        mujoco.mj_forward(model, data)
 
         time_list.append(float(data.time))
         q_list.append(data.qpos.copy())
@@ -177,8 +185,6 @@ def run_pd_simulation(
             if stop_on_converge:
                 break
 
-    mujoco.mj_forward(model, data)
-
     final_q = data.qpos.copy()
     final_qd = data.qvel.copy()
     final_error = q_target_arr - final_q
@@ -187,6 +193,7 @@ def run_pd_simulation(
     final_ee_position = data.site_xpos[ee_site_id].copy()
 
     return SimulationResult(
+        use_gravity_comp=controller.use_gravity_comp,
         converged=converged,
         converge_time=converge_time,
         converge_step=converge_step,

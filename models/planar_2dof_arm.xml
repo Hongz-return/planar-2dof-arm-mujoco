@@ -8,36 +8,39 @@
   </default>
 
   <visual>
-    <headlight diffuse="0.7 0.7 0.7" ambient="0.3 0.3 0.3" specular="0.1 0.1 0.1"/>
+    <headlight diffuse="0.72 0.72 0.72" ambient="0.32 0.32 0.32" specular="0.12 0.12 0.12"/>
   </visual>
 
   <asset>
-    <texture name="grid" type="2d" builtin="checker" rgb1="0.92 0.94 0.96" rgb2="0.82 0.85 0.88" width="512" height="512"/>
-    <material name="grid_mat" texture="grid" texrepeat="6 6" reflectance="0.1"/>
-    <material name="base_mat" rgba="0.25 0.28 0.32 1"/>
+    <texture type="skybox" builtin="gradient" rgb1="0.86 0.91 0.96" rgb2="0.97 0.98 1.0" width="512" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.93 0.95 0.97" rgb2="0.84 0.87 0.90" width="512" height="512"/>
+    <material name="grid_mat" texture="grid" texrepeat="8 8" reflectance="0.08"/>
+    <material name="base_mat" rgba="0.24 0.27 0.32 1"/>
     <material name="link1_mat" rgba="0.18 0.48 0.82 1"/>
     <material name="link2_mat" rgba="0.16 0.68 0.56 1"/>
     <material name="joint_mat" rgba="0.90 0.55 0.15 1"/>
   </asset>
 
   <worldbody>
-    <light pos="0 0 2.5" dir="0 0 -1" directional="true"/>
-    <geom name="floor" type="plane" pos="0 0 -0.15" size="2 2 0.05" material="grid_mat"/>
+    <light pos="0.5 -2.2 2.4" dir="-0.1 0.8 -0.6" directional="true"/>
+    <geom name="floor" type="plane" pos="0 0 0" size="2.5 2.5 0.05" material="grid_mat"/>
 
-    <!-- Fixed base pedestal -->
-    <body name="base" pos="0 0 0">
-      <geom name="pedestal" type="cylinder" fromto="0 0 -0.15 0 0 -0.025" size="0.07" material="base_mat"/>
-      <geom name="joint1_hub" type="cylinder" fromto="0 0 -0.025 0 0 0.025" size="0.04" material="joint_mat"/>
+    <!-- Fixed vertical stand behind the arm motion plane (y = 0) -->
+    <body name="base" pos="0 0 1.0">
+      <geom name="stand_base" type="cylinder" fromto="0 0.09 -1.0 0 0.09 -0.95" size="0.16" material="base_mat"/>
+      <geom name="stand_column" type="cylinder" fromto="0 0.09 -0.95 0 0.09 0.04" size="0.045" material="base_mat"/>
+      <geom name="shoulder_mount" type="cylinder" fromto="0 0.09 0 0 0.025 0" size="0.04" material="base_mat"/>
+      <geom name="joint1_hub" type="cylinder" fromto="0 -0.028 0 0 0.028 0" size="0.042" material="joint_mat"/>
 
-      <!-- Link 1: length L1 = 0.5 m -->
+      <!-- Link 1: length L1 = 0.5 m, moves in vertical X-Z plane (axis 0 -1 0: +angle lifts upward) -->
       <body name="link1" pos="0 0 0">
-        <joint name="joint1" type="hinge" axis="0 0 1" limited="true" range="-3.14159265 3.14159265"/>
+        <joint name="joint1" type="hinge" axis="0 -1 0" limited="true" range="-3.14159265 3.14159265"/>
         <geom name="link1_geom" type="capsule" fromto="0 0 0 0.5 0 0" size="0.025" mass="1.0" material="link1_mat"/>
 
         <!-- Link 2: length L2 = 0.4 m -->
         <body name="link2" pos="0.5 0 0">
-          <joint name="joint2" type="hinge" axis="0 0 1" limited="true" range="-2.61799388 2.61799388"/>
-          <geom name="joint2_hub" type="cylinder" fromto="0 0 -0.022 0 0 0.022" size="0.032" mass="0.05" material="joint_mat"/>
+          <joint name="joint2" type="hinge" axis="0 -1 0" limited="true" range="-2.61799388 2.61799388"/>
+          <geom name="joint2_hub" type="cylinder" fromto="0 -0.024 0 0 0.024 0" size="0.032" mass="0.05" material="joint_mat"/>
           <geom name="link2_geom" type="capsule" fromto="0 0 0 0.4 0 0" size="0.02" mass="0.8" material="link2_mat"/>
 
           <!-- End-effector site at tip of Link 2 -->
