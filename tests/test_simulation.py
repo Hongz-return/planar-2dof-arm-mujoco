@@ -52,6 +52,39 @@ class TestPlanar2DOFArm(unittest.TestCase):
         expected_ee = analytical_forward_kinematics(result.final_q)
         np.testing.assert_allclose(result.final_ee_position, expected_ee, atol=1e-6)
 
+    def test_timeout_at_max_duration(self) -> None:
+        result = run_pd_simulation(
+            model=self.model,
+            q_target=(0.5, -0.3),
+            q_init=(0.0, 0.0),
+            timestep=0.001,
+            error_threshold=0.01,
+            max_duration=5.0,
+            controller=PDController(kp=(0.0, 0.0), kd=(0.0, 0.0)),
+        )
+        self.assertFalse(result.converged)
+        self.assertIsNone(result.converge_time)
+        self.assertEqual(result.steps, 5000)
+        self.assertAlmostEqual(result.elapsed_time, 5.0, places=5)
+
+    def test_full_duration_steady_state_hold(self) -> None:
+        result = run_pd_simulation(
+            model=self.model,
+            q_target=(0.5, -0.3),
+            q_init=(0.0, 0.0),
+            timestep=0.001,
+            error_threshold=0.01,
+            max_duration=5.0,
+            controller=PDController(),
+            stop_on_converge=False,
+        )
+        self.assertTrue(result.converged)
+        self.assertIsNotNone(result.converge_time)
+        self.assertLess(result.converge_time, 1.0)
+        self.assertEqual(result.steps, 5000)
+        self.assertAlmostEqual(result.elapsed_time, 5.0, places=5)
+        self.assertLess(result.final_error_norm, 1e-4)
+
 
 if __name__ == "__main__":
     unittest.main()

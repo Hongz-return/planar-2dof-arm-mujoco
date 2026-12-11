@@ -30,6 +30,8 @@ class SimulationResult:
     """Recorded state and outcome of a PD tracking simulation."""
 
     converged: bool
+    converge_time: float | None
+    converge_step: int | None
     elapsed_time: float
     steps: int
     final_q: np.ndarray
@@ -112,8 +114,13 @@ def run_pd_simulation(
     max_duration: float = 5.0,
     controller: PDController | None = None,
     ee_site_name: str = "end_effector",
+    stop_on_converge: bool = True,
 ) -> SimulationResult:
-    """Run closed-loop PD control until error < error_threshold or time > max_duration."""
+    """Run closed-loop PD control until error < error_threshold or time > max_duration.
+
+    When stop_on_converge is False, continues running until max_duration so steady-state
+    holding behavior can be inspected while still recording the first convergence time.
+    """
     model.opt.timestep = timestep
     data = mujoco.MjData(model)
 
@@ -145,6 +152,8 @@ def run_pd_simulation(
     ee_list: list[np.ndarray] = [data.site_xpos[ee_site_id].copy()]
 
     converged = False
+    converge_time: float | None = None
+    converge_step: int | None = None
     step = 0
 
     for step in range(1, max_steps + 1):
@@ -161,9 +170,12 @@ def run_pd_simulation(
 
         err = q_target_arr - data.qpos
         err_norm = float(np.linalg.norm(err))
-        if err_norm < error_threshold:
+        if not converged and err_norm < error_threshold:
             converged = True
-            break
+            converge_time = float(data.time)
+            converge_step = step
+            if stop_on_converge:
+                break
 
     mujoco.mj_forward(model, data)
 
@@ -176,6 +188,8 @@ def run_pd_simulation(
 
     return SimulationResult(
         converged=converged,
+        converge_time=converge_time,
+        converge_step=converge_step,
         elapsed_time=float(data.time),
         steps=step,
         final_q=final_q,

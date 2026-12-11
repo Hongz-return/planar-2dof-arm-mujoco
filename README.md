@@ -1,14 +1,14 @@
 # 2-DOF Planar Robotic Arm Simulation (MuJoCo)
 
-基于 **MuJoCo** 实现的 2 自由度平面机械臂仿真项目，采用自定义 MJCF XML 模型与关节空间 PD 控制器，完整实现模型信息提取、闭环位置跟踪控制、末端笛卡尔坐标记录校验以及可视化输出。
+基于 **MuJoCo** 实现的 2 自由度平面机械臂仿真项目，采用自定义 MJCF XML 模型与关节空间 PD 控制器，完整实现模型信息提取、闭环位置跟踪控制、末端笛卡尔坐标记录校验以及 5 秒稳态保持演示。
 
 ## 效果展示
 
-### 3D 运动仿真（PD 控制器从 `[0, 0]` 收敛至 `[0.5, -0.3] rad`）
+### 3D 运动仿真（`0.848 s` 达标收敛，持续稳态保持至 `5.0 s`）
 
 ![3D 仿真动图](outputs/arm_demo.gif)
 
-### 关节角跟踪、误差收敛与末端轨迹曲线
+### 关节角跟踪、误差收敛与末端轨迹曲线（含 `5.0 s` 稳态保持）
 
 ![仿真曲线](outputs/trajectory.png)
 
@@ -17,8 +17,8 @@
 | 要求 | 实现方式 | 实测结果 |
 | --- | --- | --- |
 | 1. 打印并返回关节数量、名称、限位 | `simulation.get_joint_info(model)` 打印并返回 `JointInfo` | 2 个关节：`joint1` `[-3.141593, 3.141593] rad`、`joint2` `[-2.617994, 2.617994] rad` |
-| 2. PD 控制器，1 ms 步长，误差 < 0.01 rad 或 > 5 s 停止 | `controller.PDController` + `simulation.run_pd_simulation()` | `dt = 1.0 ms`，0.848 s（848 步）收敛，无超调，L2 误差 `0.009986 rad`（单关节最大误差 `0.008513 rad`） |
-| 3. 记录并输出仿真结束时末端笛卡尔坐标 | 全程记录 `ee_history`，结束时输出 `final_ee_position` 并做解析正运动学校验 | `(0.833102, 0.314145, 0.000000) m`，与解析 FK 一致 |
+| 2. PD 控制器，1 ms 步长，误差 < 0.01 rad 或 > 5 s 停止 | `controller.PDController` + `simulation.run_pd_simulation()` | 默认模式：`dt = 1.0 ms`，`0.848 s`（848 步）收敛停止，L2 误差 `0.009986 rad`；`--full-duration` 稳态演示模式：跑满 `5.0 s`，稳态误差 `< 1e-11 rad` |
+| 3. 记录并输出仿真结束时末端笛卡尔坐标 | 全程记录 `ee_history`，结束时输出 `final_ee_position` 并做解析正运动学校验 | `0.848 s` 收敛时刻：`(0.833102, 0.314145, 0.000000) m`；`5.0 s` 稳态时刻：`(0.830818, 0.319181, 0.000000) m`，均与解析 FK 完全一致 |
 
 ## 快速运行
 
@@ -26,20 +26,22 @@
 # 安装依赖
 pip install -r requirements.txt
 
-# 1. 运行默认仿真（打印关节信息、PD 收敛指标、末端坐标）
+# 1. 默认模式：严格按题意在误差 < 0.01 rad 或超过 5 s 时停止
 python main.py
 
-# 2. 运行仿真并生成轨迹曲线图 + 3D 演示动图
-python main.py --plot --gif
+# 2. 稳态演示模式：跑满 5.0 s 并生成轨迹曲线图 + 3D 动图
+python main.py --full-duration --plot --gif
 
-# 3. 启动 MuJoCo 3D 交互窗口（按 R 键重播运动，关闭窗口退出）
+# 3. 启动 MuJoCo 3D 交互窗口（默认跑满 5.0 s 展示收敛与稳态保持，按 R 键重播，关闭窗口退出）
 python main.py --viewer
 
-# 4. 运行单元测试
+# 4. 运行单元测试（覆盖关节信息、提前收敛、5 s 超时兜底、5 s 稳态保持）
 python -m unittest discover -s tests -v
 ```
 
 ## 实测终端输出
+
+### 默认模式（`python main.py`）
 
 ```text
 ============================================================
@@ -57,8 +59,10 @@ PD 控制仿真结果 (PD Control Simulation Result)
 目标关节角度 q_target : [ 0.5 -0.3] rad
 PD 参数               : Kp=[40.0, 18.0], Kd=[10.0, 2.8]
 仿真步长 dt           : 1.0 ms
+运行模式              : 误差 < 0.01 rad 或 > 5.0 s 停止
 收敛状态              : 已收敛 (Converged)
-仿真耗时 / 步数       : 0.848 s (848 steps)
+首次达标时间 / 步数   : 0.848 s (848 steps)
+仿真总耗时 / 步数     : 0.848 s (848 steps)
 最终关节角度 q_final  : [ 0.491487 -0.294781] rad
 最终关节速度 qd_final : [ 0.044519 -0.024983] rad/s
 最终关节误差 e_final  : [ 0.008513 -0.005219] rad
@@ -72,6 +76,19 @@ MuJoCo 仿真坐标 (x, y, z): (0.833102, 0.314145, 0.000000) m
 解析正运动学校验 (x, y, z): (0.833102, 0.314145, 0.000000) m
 ```
 
+### 5 秒稳态演示模式（`python main.py --full-duration`）
+
+```text
+运行模式              : 跑满 5.0 s 稳态演示
+收敛状态              : 已收敛 (Converged)
+首次达标时间 / 步数   : 0.848 s (848 steps)
+仿真总耗时 / 步数     : 5.000 s (5000 steps)
+最终关节角度 q_final  : [ 0.5 -0.3] rad
+误差 L2 范数          : 0.000000 rad (阈值 < 0.01 rad)
+MuJoCo 仿真坐标 (x, y, z): (0.830818, 0.319181, 0.000000) m
+解析正运动学校验 (x, y, z): (0.830818, 0.319181, 0.000000) m
+```
+
 ## 项目结构
 
 ```text
@@ -79,13 +96,13 @@ planar_2dof_arm/
 ├── models/
 │   └── planar_2dof_arm.xml   # 2 自由度平面机械臂 MJCF 模型 (L1=0.5m, L2=0.4m)
 ├── outputs/
-│   ├── arm_demo.gif          # 离屏渲染生成的 3D 运动动图
-│   └── trajectory.png        # 关节角度跟踪、误差收敛与末端 XY 轨迹图
+│   ├── arm_demo.gif          # 离屏渲染生成的 5 s 3D 运动与稳态保持动图
+│   └── trajectory.png        # 5 s 关节角度跟踪、误差收敛与末端 XY 轨迹图
 ├── tests/
-│   └── test_simulation.py    # 单元测试
+│   └── test_simulation.py    # 单元测试（4 项用例）
 ├── controller.py             # 关节空间 PD 控制器
 ├── simulation.py             # 模型加载、关节信息提取、1 ms 闭环仿真与解析 FK 校验
-├── main.py                   # 命令行入口（支持 --plot / --gif / --viewer）
+├── main.py                   # 命令行入口（支持 --full-duration / --plot / --gif / --viewer）
 ├── requirements.txt          # Python 依赖
 ├── .gitignore
 └── README.md

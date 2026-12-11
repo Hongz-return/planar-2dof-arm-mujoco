@@ -34,6 +34,14 @@ def plot_results(result, q_target: np.ndarray, output_path: Path) -> None:
     ax.plot(result.time_history, result.q_history[:, 1], label="joint2 (q2)")
     ax.axhline(q_target[0], color="C0", linestyle="--", alpha=0.6, label=f"target q1={q_target[0]:.2f}")
     ax.axhline(q_target[1], color="C1", linestyle="--", alpha=0.6, label=f"target q2={q_target[1]:.2f}")
+    if result.converge_time is not None and result.elapsed_time > result.converge_time + 0.05:
+        ax.axvline(
+            result.converge_time,
+            color="gray",
+            linestyle=":",
+            alpha=0.8,
+            label=f"err<0.01 @ {result.converge_time:.3f}s",
+        )
     ax.set_title("Joint Angle Tracking")
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Angle (rad)")
@@ -45,6 +53,14 @@ def plot_results(result, q_target: np.ndarray, output_path: Path) -> None:
     err_norm = np.linalg.norm(q_target - result.q_history, axis=1)
     ax.plot(result.time_history, err_norm, color="C2", label="||q_target - q||_2")
     ax.axhline(0.01, color="red", linestyle="--", alpha=0.7, label="threshold = 0.01 rad")
+    if result.converge_time is not None and result.elapsed_time > result.converge_time + 0.05:
+        ax.axvline(
+            result.converge_time,
+            color="gray",
+            linestyle=":",
+            alpha=0.8,
+            label=f"converged ({result.converge_time:.3f}s)",
+        )
     ax.set_title("Joint Error Norm")
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Error (rad)")
@@ -82,10 +98,13 @@ def save_demo_gif(
     result,
     q_target: np.ndarray,
     output_path: Path,
-    fps: int = 30,
+    fps: int | None = None,
 ) -> None:
     """Render an offscreen 3D animation GIF of the recorded arm trajectory."""
     from PIL import Image, ImageDraw
+
+    if fps is None:
+        fps = 20 if result.elapsed_time > 2.0 else 30
 
     data = mujoco.MjData(model)
     cam = mujoco.MjvCamera()
@@ -116,13 +135,16 @@ def save_demo_gif(
             img = Image.fromarray(rgb)
 
             draw = ImageDraw.Draw(img, "RGBA")
-            draw.rectangle([(10, 10), (255, 92)], fill=(20, 24, 30, 195))
+            draw.rectangle([(10, 10), (265, 92)], fill=(20, 24, 30, 195))
 
             t_now = result.time_history[idx]
             q_now = result.q_history[idx]
             err_now = float(np.linalg.norm(q_target - q_now))
             ee_now = result.ee_history[idx]
-            status = "CONVERGED" if err_now < 0.01 else "TRACKING"
+            if err_now < 0.01:
+                status = "STEADY HOLD" if result.elapsed_time > 1.5 else "CONVERGED"
+            else:
+                status = "TRACKING"
 
             lines = [
                 f"t = {t_now:.3f} s   [{status}]",
@@ -162,8 +184,13 @@ def launch_viewer(
     timestep: float,
     error_threshold: float,
     max_duration: float,
+    stop_on_converge: bool = False,
 ) -> None:
-    """Replay the PD control in MuJoCo's interactive viewer until closed by user."""
+    """Replay the PD control in MuJoCo's interactive viewer until closed by user.
+
+    Runs the full 5 s duration by default in viewer mode so steady-state holding
+    after convergence can be observed clearly.
+    """
     import mujoco.viewer
 
     model.opt.timestep = timestep
@@ -182,7 +209,7 @@ def launch_viewer(
             state["replay"] = True
 
     reset_arm()
-    print("\n已打开 MuJoCo 3D 窗口：按 R 键可重播运动，手动关闭窗口退出。")
+    print("\n已打开 MuJoCo 3D 窗口（将跑满 5.0 s 展示收敛与稳态保持）：按 R 键重播，手动关闭窗口退出。")
 
     frame_dt = 1.0 / 60.0
     substeps = max(1, int(round(frame_dt / timestep)))
@@ -197,12 +224,14 @@ def launch_viewer(
 
         running_sim = False
         hold_until = 0.0
+        logged_converge = False
 
         while viewer.is_running():
             frame_start = time.perf_counter()
 
             if state["replay"]:
                 state["replay"] = False
+                logged_converge = False
                 with viewer.lock():
                     reset_arm()
                 running_sim = True
@@ -213,12 +242,23 @@ def launch_viewer(
                     for _ in range(substeps):
                         if data.time >= max_duration:
                             running_sim = False
+                            print(
+                                f"[Viewer] 已运行满 {data.time:.3f} s 稳态保持结束，"
+                                f"当前误差 {float(np.linalg.norm(q_target - data.qpos)):.6f} rad"
+                            )
                             break
                         data.ctrl[:] = controller.compute(data.qpos, data.qvel, q_target)
                         mujoco.mj_step(model, data)
-                        if float(np.linalg.norm(q_target - data.qpos)) < error_threshold:
-                            running_sim = False
-                            break
+                        err_now = float(np.linalg.norm(q_target - data.qpos))
+                        if not logged_converge and err_now < error_threshold:
+                            logged_converge = True
+                            print(
+                                f"[Viewer] t = {data.time:.3f} s 已达标（误差 {err_now:.6f} rad < {error_threshold} rad），"
+                                + ("停止推进。" if stop_on_converge else "继续稳态保持至 5.0 s...")
+                            )
+                            if stop_on_converge:
+                                running_sim = False
+                                break
                     mujoco.mj_forward(model, data)
 
             viewer.sync()
@@ -253,6 +293,11 @@ def parse_args() -> argparse.Namespace:
         default=[10.0, 2.8],
         metavar=("KD1", "KD2"),
         help="Derivative gains (default: 10.0 2.8)",
+    )
+    parser.add_argument(
+        "--full-duration",
+        action="store_true",
+        help="Continue simulating the full 5.0 s after convergence to inspect steady-state holding",
     )
     parser.add_argument(
         "--plot",
@@ -293,6 +338,7 @@ def main() -> None:
         error_threshold=error_threshold,
         max_duration=max_duration,
         controller=controller,
+        stop_on_converge=not args.full_duration,
     )
 
     print("\n" + "=" * 60)
@@ -301,8 +347,11 @@ def main() -> None:
     print(f"目标关节角度 q_target : {np.array2string(q_target, precision=4)} rad")
     print(f"PD 参数               : Kp={args.kp}, Kd={args.kd}")
     print(f"仿真步长 dt           : {timestep * 1000:.1f} ms")
+    print(f"运行模式              : {'跑满 5.0 s 稳态演示' if args.full_duration else '误差 < 0.01 rad 或 > 5.0 s 停止'}")
     print(f"收敛状态              : {'已收敛 (Converged)' if result.converged else '达到最大仿真时间 (Timeout)'}")
-    print(f"仿真耗时 / 步数       : {result.elapsed_time:.3f} s ({result.steps} steps)")
+    if result.converge_time is not None:
+        print(f"首次达标时间 / 步数   : {result.converge_time:.3f} s ({result.converge_step} steps)")
+    print(f"仿真总耗时 / 步数     : {result.elapsed_time:.3f} s ({result.steps} steps)")
     print(f"最终关节角度 q_final  : {np.array2string(result.final_q, precision=6)} rad")
     print(f"最终关节速度 qd_final : {np.array2string(result.final_qd, precision=6)} rad/s")
     print(f"最终关节误差 e_final  : {np.array2string(result.final_error, precision=6)} rad")
